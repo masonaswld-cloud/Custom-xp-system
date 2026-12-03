@@ -8,6 +8,8 @@ const users = {};
 
 const XP_PER_MESSAGE = 5;
 const COOLDOWN = 60 * 1000;
+const BASE_REQUIRED_XP = 100;
+const XP_MULTIPLIER = 1.5;
 
 app.post("/message", (req, res) => {
   const { userId, guildId } = req.body;
@@ -23,6 +25,7 @@ app.post("/message", (req, res) => {
   if (!users[key]) {
     users[key] = {
       xp: 0,
+      totalXp: 0,
       level: 0,
       lastXp: 0
     };
@@ -35,25 +38,43 @@ app.post("/message", (req, res) => {
     return res.json({
       success: true,
       awarded: false,
+      leveledUp: false,
+      requiredXP: Math.ceil(
+        BASE_REQUIRED_XP * Math.pow(XP_MULTIPLIER, user.level)
+      ),
       ...user
     });
   }
 
   user.xp += XP_PER_MESSAGE;
+  user.totalXp += XP_PER_MESSAGE;
   user.lastXp = now;
 
-  const requiredXP = 100 * Math.pow(1.5, user.level);
+  let leveledUp = false;
 
-  if (user.xp >= requiredXP) {
-    user.xp -= Math.ceil(requiredXP);
+  let requiredXP = Math.ceil(
+    BASE_REQUIRED_XP * Math.pow(XP_MULTIPLIER, user.level)
+  );
+
+  while (user.xp >= requiredXP) {
+    user.xp -= requiredXP;
     user.level++;
+    leveledUp = true;
+
+    requiredXP = Math.ceil(
+      BASE_REQUIRED_XP * Math.pow(XP_MULTIPLIER, user.level)
+    );
   }
 
   res.json({
     success: true,
     awarded: true,
-    ...user,
-    requiredXP: Math.ceil(requiredXP)
+    leveledUp,
+    xp: user.xp,
+    totalXp: user.totalXp,
+    level: user.level,
+    requiredXP,
+    lastXp: user.lastXp
   });
 });
 
