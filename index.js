@@ -11,11 +11,13 @@ const COOLDOWN = 60 * 1000;
 const BASE_REQUIRED_XP = 100;
 const XP_MULTIPLIER = 1.5;
 
+// MESSAGE XP SYSTEM
 app.post("/message", (req, res) => {
   const { userId, guildId } = req.body;
 
   if (!userId || !guildId) {
     return res.status(400).json({
+      success: false,
       error: "Missing userId or guildId"
     });
   }
@@ -34,15 +36,17 @@ app.post("/message", (req, res) => {
   const user = users[key];
   const now = Date.now();
 
+  const requiredXP = Math.ceil(
+    BASE_REQUIRED_XP * Math.pow(XP_MULTIPLIER, user.level)
+  );
+
   if (now - user.lastXp < COOLDOWN) {
     return res.json({
       success: true,
       awarded: false,
       leveledUp: false,
-      requiredXP: Math.ceil(
-        BASE_REQUIRED_XP * Math.pow(XP_MULTIPLIER, user.level)
-      ),
-      ...user
+      ...user,
+      requiredXP
     });
   }
 
@@ -52,16 +56,16 @@ app.post("/message", (req, res) => {
 
   let leveledUp = false;
 
-  let requiredXP = Math.ceil(
+  let nextRequiredXP = Math.ceil(
     BASE_REQUIRED_XP * Math.pow(XP_MULTIPLIER, user.level)
   );
 
-  while (user.xp >= requiredXP) {
-    user.xp -= requiredXP;
+  while (user.xp >= nextRequiredXP) {
+    user.xp -= nextRequiredXP;
     user.level++;
     leveledUp = true;
 
-    requiredXP = Math.ceil(
+    nextRequiredXP = Math.ceil(
       BASE_REQUIRED_XP * Math.pow(XP_MULTIPLIER, user.level)
     );
   }
@@ -70,14 +74,43 @@ app.post("/message", (req, res) => {
     success: true,
     awarded: true,
     leveledUp,
-    xp: user.xp,
-    totalXp: user.totalXp,
-    level: user.level,
-    requiredXP,
-    lastXp: user.lastXp
+    ...user,
+    requiredXP: nextRequiredXP
   });
 });
 
+// RANK LOOKUP
+app.get("/rank", (req, res) => {
+  const { userId, guildId } = req.query;
+
+  if (!userId || !guildId) {
+    return res.status(400).json({
+      success: false,
+      error: "Missing userId or guildId"
+    });
+  }
+
+  const key = `${guildId}_${userId}`;
+
+  const user = users[key] || {
+    xp: 0,
+    totalXp: 0,
+    level: 0,
+    lastXp: 0
+  };
+
+  const requiredXP = Math.ceil(
+    BASE_REQUIRED_XP * Math.pow(XP_MULTIPLIER, user.level)
+  );
+
+  res.json({
+    success: true,
+    ...user,
+    requiredXP
+  });
+});
+
+// HOME
 app.get("/", (req, res) => {
   res.send("Custom XP API is online!");
 });
