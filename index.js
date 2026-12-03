@@ -11,7 +11,7 @@ const COOLDOWN = 60 * 1000;
 const BASE_REQUIRED_XP = 100;
 const XP_MULTIPLIER = 1.5;
 
-// USER DATA
+// USER STORAGE
 const users = {};
 
 // MESSAGE XP SYSTEM
@@ -29,6 +29,8 @@ app.post("/message", (req, res) => {
 
   if (!users[key]) {
     users[key] = {
+      userId,
+      guildId,
       xp: 0,
       totalXp: 0,
       level: 0,
@@ -43,7 +45,7 @@ app.post("/message", (req, res) => {
     BASE_REQUIRED_XP * Math.pow(XP_MULTIPLIER, user.level)
   );
 
-  // COOLDOWN CHECK
+  // COOLDOWN
   if (now - user.lastXp < COOLDOWN) {
     return res.json({
       success: true,
@@ -64,7 +66,7 @@ app.post("/message", (req, res) => {
   user.totalXp += earnedXP;
   user.lastXp = now;
 
-  // LEVEL-UP CHECK
+  // LEVEL-UP SYSTEM
   let leveledUp = false;
 
   let nextRequiredXP = Math.ceil(
@@ -81,21 +83,17 @@ app.post("/message", (req, res) => {
     );
   }
 
-  // RESPONSE
   res.json({
     success: true,
     awarded: true,
     earnedXP,
     leveledUp,
-    xp: user.xp,
-    totalXp: user.totalXp,
-    level: user.level,
-    requiredXP: nextRequiredXP,
-    lastXp: user.lastXp
+    ...user,
+    requiredXP: nextRequiredXP
   });
 });
 
-// RANK SYSTEM
+// RANK ENDPOINT
 app.get("/rank", (req, res) => {
   const { userId, guildId } = req.query;
 
@@ -109,6 +107,8 @@ app.get("/rank", (req, res) => {
   const key = `${guildId}_${userId}`;
 
   const user = users[key] || {
+    userId,
+    guildId,
     xp: 0,
     totalXp: 0,
     level: 0,
@@ -123,6 +123,38 @@ app.get("/rank", (req, res) => {
     success: true,
     ...user,
     requiredXP
+  });
+});
+
+// TOP 100 LEADERBOARD
+app.get("/leaderboard", (req, res) => {
+  const { guildId } = req.query;
+
+  if (!guildId) {
+    return res.status(400).json({
+      success: false,
+      error: "Missing guildId"
+    });
+  }
+
+  const leaderboard = Object.values(users)
+    .filter(user => user.guildId === guildId)
+    .sort((a, b) =>
+      b.level - a.level || b.totalXp - a.totalXp
+    )
+    .slice(0, 100)
+    .map((user, index) => ({
+      rank: index + 1,
+      userId: user.userId,
+      level: user.level,
+      totalXp: user.totalXp
+    }));
+
+  res.json({
+    success: true,
+    guildId,
+    totalMembers: leaderboard.length,
+    leaderboard
   });
 });
 
