@@ -4,12 +4,15 @@ const app = express();
 
 app.use(express.json());
 
-const users = {};
-
-const XP_PER_MESSAGE = 5;
+// SETTINGS
+const MIN_XP = 15;
+const MAX_XP = 25;
 const COOLDOWN = 60 * 1000;
 const BASE_REQUIRED_XP = 100;
 const XP_MULTIPLIER = 1.5;
+
+// USER DATA
+const users = {};
 
 // MESSAGE XP SYSTEM
 app.post("/message", (req, res) => {
@@ -40,20 +43,28 @@ app.post("/message", (req, res) => {
     BASE_REQUIRED_XP * Math.pow(XP_MULTIPLIER, user.level)
   );
 
+  // COOLDOWN CHECK
   if (now - user.lastXp < COOLDOWN) {
     return res.json({
       success: true,
       awarded: false,
       leveledUp: false,
+      earnedXP: 0,
       ...user,
       requiredXP
     });
   }
 
-  user.xp += XP_PER_MESSAGE;
-  user.totalXp += XP_PER_MESSAGE;
+  // RANDOM XP: 15-25
+  const earnedXP = Math.floor(
+    Math.random() * (MAX_XP - MIN_XP + 1)
+  ) + MIN_XP;
+
+  user.xp += earnedXP;
+  user.totalXp += earnedXP;
   user.lastXp = now;
 
+  // LEVEL-UP CHECK
   let leveledUp = false;
 
   let nextRequiredXP = Math.ceil(
@@ -70,16 +81,21 @@ app.post("/message", (req, res) => {
     );
   }
 
+  // RESPONSE
   res.json({
     success: true,
     awarded: true,
+    earnedXP,
     leveledUp,
-    ...user,
-    requiredXP: nextRequiredXP
+    xp: user.xp,
+    totalXp: user.totalXp,
+    level: user.level,
+    requiredXP: nextRequiredXP,
+    lastXp: user.lastXp
   });
 });
 
-// RANK LOOKUP
+// RANK SYSTEM
 app.get("/rank", (req, res) => {
   const { userId, guildId } = req.query;
 
@@ -115,6 +131,7 @@ app.get("/", (req, res) => {
   res.send("Custom XP API is online!");
 });
 
+// START SERVER
 const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, () => {
