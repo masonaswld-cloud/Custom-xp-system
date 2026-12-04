@@ -1,25 +1,24 @@
-
 const express = require("express");
 const app = express();
 
 app.use(express.json());
 
-// SUPABASE SETTINGS
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 const TABLE = "xp_users";
 
-// XP SETTINGS
 const MIN_XP = 15;
 const MAX_XP = 25;
 const COOLDOWN = 60 * 1000;
 const BASE_REQUIRED_XP = 100;
 const XP_MULTIPLIER = 1.5;
 
+const PORT = process.env.PORT || 3000;
+
 // CHECK SETTINGS
 if (!SUPABASE_URL || !SUPABASE_KEY) {
-  console.error("Missing Supabase environment variables");
+  console.error("Missing Supabase environment variables!");
 }
 
 // DATABASE REQUEST
@@ -27,14 +26,14 @@ async function dbRequest(path, method = "GET", body = null) {
   const options = {
     method,
     headers: {
-      "apikey": SUPABASE_KEY,
-      "Authorization": `Bearer ${SUPABASE_KEY}`,
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${SUPABASE_KEY}`,
       "Content-Type": "application/json",
-      "Prefer": "return=representation"
+      Prefer: "return=representation"
     }
   };
 
-  if (body) {
+  if (body !== null) {
     options.body = JSON.stringify(body);
   }
 
@@ -43,13 +42,16 @@ async function dbRequest(path, method = "GET", body = null) {
     options
   );
 
-  const data = await response.json();
+  const text = await response.text();
+
+  console.log("SUPABASE STATUS:", response.status);
 
   if (!response.ok) {
-    throw new Error(JSON.stringify(data));
+    console.error("SUPABASE ERROR:", text);
+    throw new Error(text);
   }
 
-  return data;
+  return text ? JSON.parse(text) : [];
 }
 
 // REQUIRED XP
@@ -62,7 +64,8 @@ function getRequiredXP(level) {
 // FIND USER
 async function findUser(guildId, userId) {
   const path =
-    `?select=*&guild_id=eq.${encodeURIComponent(guildId)}` +
+    `?select=*` +
+    `&guild_id=eq.${encodeURIComponent(guildId)}` +
     `&user_id=eq.${encodeURIComponent(userId)}`;
 
   const data = await dbRequest(path);
@@ -70,7 +73,7 @@ async function findUser(guildId, userId) {
   return data[0] || null;
 }
 
-// MESSAGE XP SYSTEM
+// MESSAGE XP
 app.post("/message", async (req, res) => {
   try {
     const { userId, guildId } = req.body;
@@ -82,8 +85,11 @@ app.post("/message", async (req, res) => {
       });
     }
 
-    let user = await findUser(guildId, userId);
+    console.log("XP REQUEST:", userId, guildId);
+
     const now = Date.now();
+
+    let user = await findUser(guildId, userId);
 
     if (!user) {
       user = {
@@ -112,16 +118,16 @@ app.post("/message", async (req, res) => {
       return res.json({
         success: true,
         awarded: false,
-        leveledUp: false,
         earnedXP: 0,
+        leveledUp: false,
         ...current,
         requiredXP
       });
     }
 
-    // RANDOM XP: 15-25
+    // RANDOM XP
     const earnedXP =
-      Math.floor(Math.random() * 11) + 15;
+      Math.floor(Math.random() * (MAX_XP - MIN_XP + 1)) + MIN_XP;
 
     current.xp += earnedXP;
     current.totalXp += earnedXP;
@@ -138,7 +144,7 @@ app.post("/message", async (req, res) => {
       requiredXP = getRequiredXP(current.level);
     }
 
-    // SAVE PERMANENTLY
+    // SAVE TO SUPABASE
     const saveData = {
       guild_id: guildId,
       user_id: userId,
@@ -148,20 +154,27 @@ app.post("/message", async (req, res) => {
       last_xp: current.lastXp
     };
 
-    if (user.guild_id) {
-      await dbRequest(
-        `?guild_id=eq.${encodeURIComponent(guildId)}` +
-        `&user_id=eq.${encodeURIComponent(userId)}`,
+    let saved;
+
+    if (user.id) {
+      saved = await dbRequest(
+        `?id=eq.${encodeURIComponent(user.id)}`,
         "PATCH",
         saveData
       );
     } else {
-      await dbRequest(
+      saved = await dbRequest(
         "?on_conflict=guild_id,user_id",
         "POST",
         saveData
       );
     }
+
+    if (!saved || saved.length === 0) {
+      throw new Error("Supabase did not confirm the XP save.");
+    }
+
+    console.log("XP SAVED:", saved[0]);
 
     res.json({
       success: true,
@@ -177,12 +190,13 @@ app.post("/message", async (req, res) => {
 
     res.status(500).json({
       success: false,
-      error: "Failed to save XP"
+      error: "Failed to save XP",
+      details: error.message
     });
   }
 });
 
-// RANK ENDPOINT
+// RANK
 app.get("/rank", async (req, res) => {
   try {
     const { userId, guildId } = req.query;
@@ -278,8 +292,6 @@ app.get("/", (req, res) => {
 });
 
 // START SERVER
-const PORT = process.env.PORT || 3000;
-
 app.listen(PORT, () => {
   console.log(`XP API running on port ${PORT}`);
 });
