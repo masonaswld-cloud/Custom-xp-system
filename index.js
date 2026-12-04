@@ -1,4 +1,3 @@
-
 const express = require("express");
 const { createClient } = require("@supabase/supabase-js");
 
@@ -11,11 +10,12 @@ const supabase = createClient(
 );
 
 const PORT = process.env.PORT || 10000;
-const COOLDOWN = 50 * 1000;
+const COOLDOWN = 45 * 1000;
 
-// XP required for the next level
+// XP requirements
 function requiredXP(level) {
-  return Math.floor(100 * Math.pow(1.5, level));
+  if (level === 0) return 30;
+  return Math.floor(100 * Math.pow(1.5, level - 1));
 }
 
 // Calculate level from lifetime XP
@@ -66,8 +66,11 @@ app.get("/message", async (req, res) => {
 
     const now = Date.now();
 
-    if (existing && existing.last_xp &&
-        now - Number(existing.last_xp) < COOLDOWN) {
+    if (
+      existing &&
+      existing.last_xp &&
+      now - Number(existing.last_xp) < COOLDOWN
+    ) {
       return res.json({
         success: true,
         awarded: false,
@@ -78,9 +81,10 @@ app.get("/message", async (req, res) => {
       });
     }
 
+    // Random XP: 15–25
     const earnedXP = Math.floor(Math.random() * 11) + 15;
-    const totalXp = (existing?.total_xp || 0) + earnedXP;
 
+    const totalXp = Number(existing?.total_xp || 0) + earnedXP;
     const calculated = calculateLevel(totalXp);
 
     const { data, error } = await supabase
@@ -104,7 +108,7 @@ app.get("/message", async (req, res) => {
       success: true,
       awarded: true,
       earnedXP,
-      leveledUp: calculated.level > (existing?.level || 0),
+      leveledUp: calculated.level > Number(existing?.level || 0),
       userId,
       guildId,
       xp: data.xp,
@@ -141,6 +145,7 @@ app.get("/rank", async (req, res) => {
       .from("xp_users")
       .select("*")
       .eq("guild_id", guildId)
+      .order("level", { ascending: false })
       .order("total_xp", { ascending: false });
 
     if (error) throw error;
