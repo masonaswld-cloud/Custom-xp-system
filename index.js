@@ -17,22 +17,21 @@ const PORT = process.env.PORT || 3000;
 // ===================================
 
 const MESSAGE_MIN_XP = 15;
-const MESSAGE_MAX_XP = 40;
-const MESSAGE_COOLDOWN = 40 * 1000;
+const MESSAGE_MAX_XP = 30;
+const MESSAGE_COOLDOWN = 30 * 1000;
 
 const REACTION_XP = 25;
 const REACTION_COOLDOWN = 330 * 1000;
 
 const MAX_LEADERBOARD = 100;
 const MEMBERS_PER_PAGE = 10;
-const TOTAL_PAGES = 10;
 
 // ===================================
 // LEVEL FORMULA
 // ===================================
 
 function requiredXP(level) {
-  return (level * 100) + 20;
+  return (Number(level) * 30) + 20;
 }
 
 // ===================================
@@ -76,10 +75,10 @@ async function awardXP(userId, guildId, amount, type) {
       earnedXP: 0,
       userId,
       guildId,
-      xp: user.xp,
-      totalXp: user.total_xp,
-      level: user.level,
-      requiredXP: requiredXP(Number(user.level))
+      xp: Number(user.xp),
+      totalXp: Number(user.total_xp),
+      level: Number(user.level),
+      requiredXP: requiredXP(user.level)
     };
   }
 
@@ -90,7 +89,8 @@ async function awardXP(userId, guildId, amount, type) {
   let leveledUp = false;
   let levelsGained = 0;
 
-  // LEVEL UP AND CARRY OVER LEFTOVER XP
+  // LEVEL UP WITH XP CARRYOVER
+
   while (xp >= requiredXP(level)) {
     xp -= requiredXP(level);
     level++;
@@ -131,7 +131,6 @@ async function awardXP(userId, guildId, amount, type) {
     xp,
     totalXp,
     level,
-    lastXp: now,
     requiredXP: requiredXP(level)
   };
 }
@@ -145,15 +144,14 @@ app.get("/", (req, res) => {
     success: true,
     message: "Custom XP API is online!",
     settings: {
-      messageXP: "15-40",
-      messageCooldown: 40,
+      messageXP: "15-30",
+      messageCooldown: 30,
       reactionXP: 25,
       reactionCooldown: 330,
-      levelFormula: "(level * 100) + 20",
+      levelFormula: "(level * 30) + 20",
       voiceXP: false,
-      leaderboardLimit: 100,
-      membersPerPage: 10,
-      totalPages: 10
+      leaderboardLimit: MAX_LEADERBOARD,
+      membersPerPage: MEMBERS_PER_PAGE
     }
   });
 });
@@ -174,7 +172,9 @@ app.post("/message", async (req, res) => {
     }
 
     const earnedXP =
-      Math.floor(Math.random() * 26) + 15;
+      Math.floor(
+        Math.random() * (MESSAGE_MAX_XP - MESSAGE_MIN_XP + 1)
+      ) + MESSAGE_MIN_XP;
 
     const result = await awardXP(
       userId,
@@ -272,7 +272,8 @@ app.get("/rank", async (req, res) => {
       .select("user_id,level,total_xp")
       .eq("guild_id", guildId)
       .order("level", { ascending: false })
-      .order("total_xp", { ascending: false });
+      .order("total_xp", { ascending: false })
+      .limit(MAX_LEADERBOARD);
 
     if (rankError) throw rankError;
 
@@ -304,20 +305,17 @@ app.get("/rank", async (req, res) => {
 });
 
 // ===================================
-// TOP 100 LEADERBOARD
-// 10 MEMBERS PER PAGE
+// LEADERBOARD
+// TOP 100 / 10 MEMBERS PER PAGE
 // ===================================
 
 app.get("/leaderboard", async (req, res) => {
   try {
     const { guildId } = req.query;
 
-    const requestedPage =
-      parseInt(req.query.page, 10) || 1;
-
-    const page = Math.min(
-      TOTAL_PAGES,
-      Math.max(1, requestedPage)
+    const requestedPage = Math.max(
+      1,
+      parseInt(req.query.page, 10) || 1
     );
 
     if (!guildId) {
@@ -327,9 +325,9 @@ app.get("/leaderboard", async (req, res) => {
       });
     }
 
-    const { data, error } = await supabase
+    const { data, error, count } = await supabase
       .from("xp_users")
-      .select("user_id,level,total_xp")
+      .select("user_id,level,total_xp", { count: "exact" })
       .eq("guild_id", guildId)
       .order("level", { ascending: false })
       .order("total_xp", { ascending: false })
@@ -338,6 +336,16 @@ app.get("/leaderboard", async (req, res) => {
 
     if (error) throw error;
 
+    const totalMembers = count ?? data.length;
+
+    const totalPages = Math.max(
+      1,
+      Math.ceil(
+        Math.min(totalMembers, MAX_LEADERBOARD) / MEMBERS_PER_PAGE
+      )
+    );
+
+    const page = Math.min(requestedPage, totalPages);
     const start = (page - 1) * MEMBERS_PER_PAGE;
 
     const members = data.slice(
@@ -362,7 +370,7 @@ app.get("/leaderboard", async (req, res) => {
 
     const message =
       `🏆 **TOP 100 XP LEADERBOARD**\n` +
-      `📄 **PAGE ${page}/10**\n\n` +
+      `📄 **PAGE ${page}/${totalPages}**\n\n` +
       (lines.length
         ? lines.join("\n")
         : "No members on this page yet.");
@@ -371,14 +379,13 @@ app.get("/leaderboard", async (req, res) => {
       success: true,
       guildId,
       page,
-      totalPages: TOTAL_PAGES,
-      totalMembers: data.length,
+      totalPages,
+      totalMembers,
       membersPerPage: MEMBERS_PER_PAGE,
       hasPrevious: page > 1,
-      hasNext: page < TOTAL_PAGES &&
-        start + MEMBERS_PER_PAGE < data.length,
+      hasNext: page < totalPages,
       previousPage: page > 1 ? page - 1 : null,
-      nextPage: page < TOTAL_PAGES ? page + 1 : null,
+      nextPage: page < totalPages ? page + 1 : null,
       leaderboard,
       message1: message,
       message2: "",
