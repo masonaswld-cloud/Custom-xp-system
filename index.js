@@ -1,4 +1,3 @@
-
 const express = require("express");
 const { createClient } = require("@supabase/supabase-js");
 
@@ -18,7 +17,7 @@ const PORT = process.env.PORT || 3000;
 
 const MESSAGE_MIN_XP = 15;
 const MESSAGE_MAX_XP = 30;
-const MESSAGE_COOLDOWN = 30 * 1000;
+const MESSAGE_COOLDOWN = 35 * 1000;
 
 const REACTION_XP = 25;
 const REACTION_COOLDOWN = 330 * 1000;
@@ -35,7 +34,7 @@ function requiredXP(level) {
 }
 
 // ===================================
-// ADD XP HELPER
+// AWARD XP
 // ===================================
 
 async function awardXP(userId, guildId, amount, type) {
@@ -68,6 +67,8 @@ async function awardXP(userId, guildId, amount, type) {
     ? MESSAGE_COOLDOWN
     : REACTION_COOLDOWN;
 
+  // CHECK COOLDOWN
+
   if (now - lastAward < cooldown) {
     return {
       success: true,
@@ -75,12 +76,14 @@ async function awardXP(userId, guildId, amount, type) {
       earnedXP: 0,
       userId,
       guildId,
-      xp: Number(user.xp),
-      totalXp: Number(user.total_xp),
-      level: Number(user.level),
+      xp: Number(user.xp || 0),
+      totalXp: Number(user.total_xp || 0),
+      level: Number(user.level || 0),
       requiredXP: requiredXP(user.level)
     };
   }
+
+  // ADD XP
 
   let xp = Number(user.xp || 0) + amount;
   let totalXp = Number(user.total_xp || 0) + amount;
@@ -94,9 +97,12 @@ async function awardXP(userId, guildId, amount, type) {
   while (xp >= requiredXP(level)) {
     xp -= requiredXP(level);
     level++;
+
     leveledUp = true;
     levelsGained++;
   }
+
+  // SAVE USER
 
   const updated = {
     guild_id: guildId,
@@ -143,9 +149,10 @@ app.get("/", (req, res) => {
   res.json({
     success: true,
     message: "Custom XP API is online!",
+
     settings: {
       messageXP: "15-30",
-      messageCooldown: 30,
+      messageCooldown: 35,
       reactionXP: 25,
       reactionCooldown: 330,
       levelFormula: "(level * 45) + 30",
@@ -171,9 +178,12 @@ app.post("/message", async (req, res) => {
       });
     }
 
+    // RANDOM XP: 15-30
+
     const earnedXP =
       Math.floor(
-        Math.random() * (MESSAGE_MAX_XP - MESSAGE_MIN_XP + 1)
+        Math.random() *
+        (MESSAGE_MAX_XP - MESSAGE_MIN_XP + 1)
       ) + MESSAGE_MIN_XP;
 
     const result = await awardXP(
@@ -305,7 +315,7 @@ app.get("/rank", async (req, res) => {
 
 // ===================================
 // LEADERBOARD
-// TOP 100 / 10 MEMBERS PER PAGE
+// TOP 100 / 10 PER PAGE
 // ===================================
 
 app.get("/leaderboard", async (req, res) => {
@@ -326,7 +336,9 @@ app.get("/leaderboard", async (req, res) => {
 
     const { data, error, count } = await supabase
       .from("xp_users")
-      .select("user_id,level,total_xp", { count: "exact" })
+      .select("user_id,level,total_xp", {
+        count: "exact"
+      })
       .eq("guild_id", guildId)
       .order("level", { ascending: false })
       .order("total_xp", { ascending: false })
@@ -340,11 +352,13 @@ app.get("/leaderboard", async (req, res) => {
     const totalPages = Math.max(
       1,
       Math.ceil(
-        Math.min(totalMembers, MAX_LEADERBOARD) / MEMBERS_PER_PAGE
+        Math.min(totalMembers, MAX_LEADERBOARD) /
+        MEMBERS_PER_PAGE
       )
     );
 
     const page = Math.min(requestedPage, totalPages);
+
     const start = (page - 1) * MEMBERS_PER_PAGE;
 
     const members = data.slice(
