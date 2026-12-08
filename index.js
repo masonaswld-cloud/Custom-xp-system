@@ -31,7 +31,7 @@ const MEMBERS_PER_PAGE = 10;
 // ===================================
 
 function requiredXP(level) {
-  return (Number(level) * 30) + 20;
+  return (Number(level) * 45) + 30;
 }
 
 // ===================================
@@ -148,7 +148,7 @@ app.get("/", (req, res) => {
       messageCooldown: 30,
       reactionXP: 25,
       reactionCooldown: 330,
-      levelFormula: "(level * 30) + 20",
+      levelFormula: "(level * 45) + 30",
       voiceXP: false,
       leaderboardLimit: MAX_LEADERBOARD,
       membersPerPage: MEMBERS_PER_PAGE
@@ -272,8 +272,7 @@ app.get("/rank", async (req, res) => {
       .select("user_id,level,total_xp")
       .eq("guild_id", guildId)
       .order("level", { ascending: false })
-      .order("total_xp", { ascending: false })
-      .limit(MAX_LEADERBOARD);
+      .order("total_xp", { ascending: false });
 
     if (rankError) throw rankError;
 
